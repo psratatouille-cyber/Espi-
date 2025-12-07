@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>We Play — Votação Espião</title>
+<style>
+  body {
+    font-family: Arial, sans-serif;
+    background: #121212;
+    color: white;
+    text-align: center;
+    padding: 20px;
+  }
+  h2, h3 { color: #ffcc00; }
+  input, button { margin: 8px; padding: 10px; border-radius: 8px; border: none; }
+  button { cursor: pointer; background: #ffcc00; color: #000; font-weight: bold; }
+  button:hover { background: #ffd633; }
+  ul { list-style: none; padding: 0; }
+  li { margin: 10px 0; }
+  .avatar { width: 50px; height: 50px; border-radius: 50%; display:inline-block; font-size:35px; text-align:center; line-height:50px; margin-right:10px; border:2px solid #ffcc00; }
+  .player-tag { display: inline-block; padding: 6px 10px; border-radius: 8px; font-weight: bold; color: #fff; }
+  #voteList button { background: #444; color: white; margin: 4px; }
+  #voteList button:hover { background: #666; }
+  .highlight { background: #ff4444; padding: 5px 10px; border-radius: 10px; }
+</style>
+</head>
+<body>
+
+<h2>🕵️‍♂️@ julio_ykw — Sistema de Votação</h2>
+
+<!-- LOGIN -->
+<div id="login">
+  <h3>Digite a senha para acessar o painel</h3>
+  <input type="password" id="pwd" placeholder="Senha">
+  <button onclick="checkPass()">Entrar</button>
+</div>
+
+<!-- PLAYER SETUP -->
+<div id="playerSetup" style="display:none;">
+  <h3>Adicionar jogadores</h3>
+  <input type="text" id="playerName" placeholder="Nome do jogador">
+  <button onclick="addPlayer()">Adicionar</button>
+  <ul id="playerList"></ul>
+  <button onclick="startVoting()">Começar Votação</button>
+</div>
+
+<!-- VOTING -->
+<div id="voting" style="display:none;">
+  <h3>Vote em alguém (anônimo)</h3>
+  <ul id="voteList"></ul>
+  <button onclick="showResults()">Finalizar Votação</button>
+</div>
+
+<!-- RESULTS -->
+<div id="results" style="display:none;">
+  <h3>Resultados</h3>
+  <ul id="resultList"></ul>
+  <button onclick="confirmNextRound()">Próxima Rodada</button>
+  <button onclick="restart()">Reiniciar com todos</button>
+</div>
+
+<script>
+const SYSTEM_PASSWORD = "1534";
+
+let players = [];
+let votes = {};
+let eliminated = [];
+let roundVotes = {};
+let tiebreakPlayers = null;
+let isTiebreak = false;
+
+const colors = ['#f39c12','#9b59b6','#1abc9c','#e67e22','#16a085','#d35400','#2ecc71','#7f8c8d','#c0392b','#8e44ad','#3498db'];
+const avatars = ["🥶","🐔","🐦","☠️","👺","👾","😈","🧞","🐼","🧌","🧟","🐁"];
+
+// ---------- LOGIN ----------
+function checkPass(){
+  const pwd = document.getElementById("pwd").value.trim();
+  if(pwd === SYSTEM_PASSWORD){
+    document.getElementById("login").style.display = "none";
+    document.getElementById("playerSetup").style.display = "block";
+  } else {
+    alert("Senha incorreta!");
+  }
+}
+
+// ---------- PLAYER MANAGEMENT ----------
+function addPlayer(){
+  const nameInput = document.getElementById('playerName');
+  const name = nameInput.value.trim();
+  if(!name) return alert("Digite um nome!");
+  if(players.find(p=>p.name===name)) return alert("Nome já adicionado!");
+  const player = {name, color: colors[players.length % colors.length], avatar: avatars[players.length % avatars.length]};
+  players.push(player);
+  votes[name] = 0;
+  nameInput.value = '';
+  updatePlayerList();
+}
+
+function removePlayer(name){
+  players = players.filter(p=>p.name!==name);
+  delete votes[name];
+  updatePlayerList();
+}
+
+function updatePlayerList(){
+  const list = document.getElementById('playerList');
+  list.innerHTML = '';
+  players.forEach(p=>{
+    const li = document.createElement('li');
+    li.innerHTML = `<span class="avatar">${p.avatar}</span>
+                    <span class="player-tag" style="background:${p.color}">${p.name}</span>
+                    <button onclick="removePlayer('${p.name}')">❌</button>`;
+    list.appendChild(li);
+  });
+}
+
+// ---------- VOTING ----------
+function startVoting(){
+  if(players.length < 2) { alert("Adicione pelo menos 2 jogadores"); return; }
+
+  document.getElementById('playerSetup').style.display = 'none';
+  document.getElementById('voting').style.display = 'block';
+  document.getElementById('results').style.display = 'none';
+
+  // Reset round votes
+  Object.keys(votes).forEach(v=>votes[v]=0);
+  roundVotes = {};
+
+  const voteList = document.getElementById('voteList');
+  voteList.innerHTML = '';
+
+  let availableTargets = players.filter(p => !eliminated.includes(p.name));
+  if(isTiebreak && tiebreakPlayers) availableTargets = players.filter(p=>tiebreakPlayers.includes(p.name));
+
+  players.forEach(player=>{
+    if(eliminated.includes(player.name)) return;
+
+    const li = document.createElement('li');
+    li.innerHTML = `<span class="avatar">${player.avatar}</span>
+                    <span class="player-tag" style="background:${player.color}">${player.name}</span> votando...`;
+
+    availableTargets.forEach(target=>{
+      if(target.name === player.name) return;
+      const btn = document.createElement('button');
+      btn.textContent = target.name;
+      btn.onclick = ()=>{
+        votes[target.name]++;
+        roundVotes[player.name] = target.name;
+        li.innerHTML = `<span class="avatar">${player.avatar}</span>
+                        <span class="player-tag" style="background:${player.color}">${player.name}</span> ✅ voto registrado`;
+      };
+      li.appendChild(btn);
+    });
+
+    voteList.appendChild(li);
+  });
+}
+
+// ---------- RESULTS ----------
+function showResults(){
+  document.getElementById('voting').style.display = 'none';
+  document.getElementById('results').style.display = 'block';
+
+  const resultList = document.getElementById('resultList');
+  resultList.innerHTML = '';
+
+  let activePlayers = players.filter(p=>!eliminated.includes(p.name));
+  let maxVotes = Math.max(...activePlayers.map(p=>votes[p.name]||0));
+  let winners = activePlayers.filter(p=>votes[p.name]===maxVotes).map(p=>p.name);
+
+  activePlayers.forEach(p=>{
+    const li = document.createElement('li');
+    li.innerHTML = `<span class="avatar">${p.avatar}</span>
+                    <span class="player-tag" style="background:#555">${p.name}</span> recebeu ${votes[p.name]} voto(s)`;
+    if(winners.includes(p.name)) li.classList.add('highlight');
+    resultList.appendChild(li);
+  });
+
+  // Quem votou em quem (no final)
+  const reveal = document.createElement('li');
+  reveal.innerHTML = "<h4>🗳️ Quem votou em quem:</h4>";
+  for(let [voter,target] of Object.entries(roundVotes)){
+    reveal.innerHTML += `<p>${voter} ➜ ${target}</p>`;
+  }
+  resultList.appendChild(reveal);
+
+  // Empate / eliminação
+  if(winners.length > 1){
+    if(!isTiebreak){
+      alert("🤝 Empate! Desempate apenas entre os empatados.");
+      isTiebreak = true;
+      tiebreakPlayers = winners;
+      startVoting();
+    } else {
+      alert("⚖️ Empate novamente! Todos os jogadores ativos voltam a votar normalmente.");
+      isTiebreak = false;
+      tiebreakPlayers = null;
+      startVoting();
+    }
+  } else if(winners.length === 1) {
+    alert(`👀 ${winners[0]} foi eliminado!`);
+    eliminated.push(winners[0]);
+    isTiebreak = false;
+    tiebreakPlayers = null;
+  }
+}
+
+// ---------- NEXT ROUND ----------
+function confirmNextRound(){
+  if(confirm("Tem certeza que quer ir para a próxima rodada?")) nextRound();
+}
+
+function nextRound(){
+  document.getElementById('results').style.display = 'none';
+  startVoting();
+}
+
+// ---------- RESTART ----------
+function restart(){
+  if(!confirm("Deseja realmente reiniciar o jogo?")) return;
+  eliminated = [];
+  isTiebreak = false;
+  tiebreakPlayers = null;
+  Object.keys(votes).forEach(v=>votes[v]=0);
+  document.getElementById('playerSetup').style.display = 'block';
+  document.getElementById('voting').style.display = 'none';
+  document.getElementById('results').style.display = 'none';
+}
+</script>
+
+</body>
+</html>
